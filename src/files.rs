@@ -494,14 +494,17 @@ pub fn on_remote_upload(id: u64, rq: &Rq) -> Value {
     };
     // 站点可能只回 `/f/1` 这样的相对地址；插件知道站点在哪，补全后再交出去。
     let link = api::absolutize(&plan.base, &uploaded.link);
-    done(
-        id,
-        json!({
-            "name": uploaded.name,
-            "link": link,
-            "deduped": uploaded.deduped,
-        }),
-    )
+    let mut out = json!({
+        "name": uploaded.name,
+        "link": link,
+        "deduped": uploaded.deduped,
+    });
+    // 站点明说落在哪一层才带回去。去重命中时它说的可能是另一层——那份文件
+    // 早就存在那里了；界面据此才敢说「已在 X 目录」，而不是按用户选的那层猜。
+    if let Some(folder) = &uploaded.folder {
+        out["folder"] = json!(folder);
+    }
+    done(id, out)
 }
 
 // ---------------------------------------------------------------- 删除
