@@ -61,6 +61,9 @@ pub struct Uploaded {
     pub link: String,
     /// 站点认为这次上传和自己已有的文件是同一份，于是没有真存第二份。
     pub deduped: bool,
+    /// 站点自己交代的落点目录。去重时它说的可能是**另一层**目录——
+    /// 已有的那份文件就是这么存的；站点不说就是 `None`，插件不替它猜。
+    pub folder: Option<String>,
 }
 
 /// 列一页要的地址。
@@ -230,10 +233,15 @@ pub fn parse_upload(v: &Value) -> Option<Uploaded> {
         .pointer("/links/download")
         .map(|x| text(Some(x)))
         .unwrap_or_default();
+    let folder = root
+        .pointer("/file/folderPath")
+        .map(|x| text(Some(x)).trim_matches('/').to_string())
+        .filter(|f| !f.is_empty());
     Some(Uploaded {
         name,
         link,
         deduped: is_true(root.get("deduplicated")),
+        folder,
     })
 }
 
@@ -647,6 +655,39 @@ mod tests {
     fn an_upload_reply_without_a_name_is_not_a_success() {
         // 只看 HTTP 200 会漏掉站点「存了但没说是哪一份」的情况。
         assert!(parse_upload(&json!({ "success": true })).is_none());
+    }
+
+    #[test]
+    fn an_upload_reply_that_names_the_folder_is_read() {
+        // 去重命中时站点说的是「早就存在的那一份」所在目录，可能不是用户刚选的那层。
+        let out = parse_upload(&json!({
+            "data": {
+                "file": { "name": "a.png", "folderPath": "/image_bed/" },
+                "links": { "download": "/f/1" },
+                "deduplicated": true,
+            },
+        }))
+        .unwrap();
+        assert_eq!(out.folder.as_deref(), Some("image_bed"));
+        assert!(out.deduped);
+    }
+
+    #[test]
+    fn an_upload_reply_that_keeps_quiet_about_the_folder_gets_none() {
+        // 站点没说落点，就不要替它编一个：界面宁可只显示文件名，也不显示错的目录。
+        let silent = parse_upload(&json!({
+            "file": { "name": "a.png" },
+            "links": { "download": "/f/1" },
+        }))
+        .unwrap();
+        assert_eq!(silent.folder, None);
+
+        let root = parse_upload(&json!({
+            "file": { "name": "a.png", "folderPath": "/" },
+            "links": { "download": "/f/1" },
+        }))
+        .unwrap();
+        assert_eq!(root.folder, None, "落在根目录和「没说」不该混成同一个值");
     }
 
     #[test]

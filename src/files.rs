@@ -57,14 +57,17 @@ impl Plan {
         path.trim().trim_matches('/').to_string()
     }
 
-    /// 上传该落在哪个目录：界面没给路径时，落在这条远程配好的目录（图床的
-    /// 「上传图片路径」，没配过就是站点给的默认值）。
+    /// 上传该落在哪个目录：界面明确指了目录就用它，连真根也算数；只有界面压根
+    /// 没说目录（老宿主、或者不是从「文件」页发起的）才回落到这条远程配好的目录
+    /// （图床的「上传图片路径」，没配过就是站点给的默认值）。
     ///
-    /// 只有上传走这个回退。选文件时界面不传路径，用户也不该被迫先切到某个目录
-    /// 才能传图；但列目录不能这么猜，见 [`Plan::browse_dir`]。
-    fn upload_dir(&self, path: &str) -> String {
+    /// 光看路径分不出这两件事：用户在真根上传时路径也是空串，和「没给路径」长得
+    /// 一模一样。所以宿主额外送一个 `path_given`，没有它就只能按老意思回退——
+    /// 3.2 的回到真根改动漏了这一步，用户在真根传的文件全掉进了图床目录，
+    /// 站点收了、插件报成功、界面里却找不到。
+    fn upload_dir(&self, path: &str, given: bool) -> String {
         let path = self.browse_dir(path);
-        if path.is_empty() {
+        if path.is_empty() && !given {
             self.folder.clone()
         } else {
             path
@@ -455,7 +458,7 @@ pub fn on_remote_upload(id: u64, rq: &Rq) -> Value {
                 key
             }
         };
-        let folder = plan.upload_dir(&arg(rq, "path"));
+        let folder = plan.upload_dir(&arg(rq, "path"), arg_flag(rq, "path_given"));
         let mut request = api::upload_request(
             &plan.base,
             &plan.token,
@@ -491,14 +494,17 @@ pub fn on_remote_upload(id: u64, rq: &Rq) -> Value {
     };
     // 站点可能只回 `/f/1` 这样的相对地址；插件知道站点在哪，补全后再交出去。
     let link = api::absolutize(&plan.base, &uploaded.link);
-    done(
-        id,
-        json!({
-            "name": uploaded.name,
-            "link": link,
-            "deduped": uploaded.deduped,
-        }),
-    )
+    let mut out = json!({
+        "name": uploaded.name,
+        "link": link,
+        "deduped": uploaded.deduped,
+    });
+    // 站点明说落在哪一层才带回去。去重命中时它说的可能是另一层——那份文件
+    // 早就存在那里了；界面据此才敢说「已在 X 目录」，而不是按用户选的那层猜。
+    if let Some(folder) = &uploaded.folder {
+        out["folder"] = json!(folder);
+    }
+    done(id, out)
 }
 
 // ---------------------------------------------------------------- 删除
@@ -996,9 +1002,18 @@ mod tests {
         assert_eq!(plan.browse_dir("/"), "");
         assert_eq!(plan.browse_dir("/pics/2026/"), "pics/2026");
         // 上传仍然落在配好的目录：选文件时界面不传路径，用户不该被迫先切目录。
-        assert_eq!(plan.upload_dir(""), "upload");
-        assert_eq!(plan.upload_dir("/"), "upload");
-        assert_eq!(plan.upload_dir("/pics/2026/"), "pics/2026");
+        assert_eq!(
+            plan.upload_dir("", false),
+            "upload",
+            "老宿主不送 path_given：照旧回落到上传目录"
+        );
+        assert_eq!(
+            plan.upload_dir("", true),
+            "",
+            "界面选的就是真根：文件要落在根上"
+        );
+        assert_eq!(plan.upload_dir("/", true), "");
+        assert_eq!(plan.upload_dir("/pics/2026/", true), "pics/2026");
     }
 
     fn zone() -> String {
