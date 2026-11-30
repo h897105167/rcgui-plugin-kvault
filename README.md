@@ -24,7 +24,7 @@ bearer_token = kvault_xxx_yyy
 
 ## 装载
 
-0.3.2 **还没有发布**：没有 tag，Release 里也没有这个 zip。下面这条是发版之后的路径，现在想试就先在本地打包（见「开发」）。
+0.3.2 已经发布；0.3.3 还在树上，没有 tag，Release 里也没有这个 zip，想先试就在本地打包（见「开发」）。
 
 1. 从 Release 下 `kvault-0.3.2.zip`（正文里有这个 zip 的 sha256，可自行核对）。
 2. 解到 `<RCGUI 数据目录>/plugins/kvault/`，目录里应当有 `config.json`、`main.wasm`、`check.sha256`。
@@ -152,7 +152,7 @@ bash scripts/pack.sh                   # Linux / macOS / CI
 
 还有一类真的开 socket（`src/wire.rs`）：起一个本机 HTTP 服务，让插件通过真实的主机代理把请求发过去，断言服务端收到的那一行请求、认证头和翻页参数，断言删除请求的路径，以及上传时文件段的字节与字段顺序。禁用/卸载/迁移三条路也在这类里：没配置站点时一个请求都不发；清单里的旧记录能用旧令牌列出文件。
 
-产物在 `dist/kvault-0.3.2.zip`，打包时顺带算出它的 sha256。
+产物在 `dist/kvault-0.3.3.zip`，打包时顺带算出它的 sha256。
 
 ## 在 GitHub 上构建
 
